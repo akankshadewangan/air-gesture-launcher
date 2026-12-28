@@ -8,32 +8,30 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
     body { background: #0f172a; color: #f8fafc; height: 100vh; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; }
     
-    #status { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #1e293b; padding: 10px 20px; border-radius: 999px; font-size: 14px; border: 1px solid #334155; z-index: 20; }
+    #status { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #1e293b; padding: 10px 20px; border-radius: 999px; font-size: 14px; border: 1px solid #334155; z-index: 20; text-align: center; max-width: 90%; }
     #startBtn { padding: 14px 28px; font-size: 16px; font-weight: 600; border: none; border-radius: 12px; background: #3b82f6; color: white; cursor: pointer; margin-bottom: 24px; }
+    #startBtn:disabled { background: #475569; cursor: not-allowed; }
     
-    /* App Launcher Grid */
     .grid { display: grid; grid-template-columns: repeat(2, 160px); gap: 20px; z-index: 10; }
     .app-tile { background: #1e293b; border: 2px solid #334155; border-radius: 20px; height: 140px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 18px; font-weight: 600; text-decoration: none; color: #f8fafc; transition: transform 0.15s, border-color 0.15s, background 0.15s; }
     .app-tile.hovered { border-color: #38bdf8; background: #0284c7; transform: scale(1.06); }
     .app-tile.clicked { background: #22c55e; border-color: #86efac; transform: scale(0.96); }
 
-    /* Small mirrored camera preview in corner */
     #webcam { position: fixed; bottom: 16px; right: 16px; width: 160px; height: 120px; border-radius: 12px; object-fit: cover; transform: scaleX(-1); border: 2px solid #334155; opacity: 0.85; }
 
-    /* Floating Air Cursor */
     #cursor { position: fixed; width: 26px; height: 26px; border-radius: 50%; background: rgba(56, 189, 248, 0.5); border: 3px solid #38bdf8; pointer-events: none; transform: translate(-50%, -50%); z-index: 50; display: none; transition: width 0.1s, height 0.1s, background 0.1s; }
     #cursor.pinching { width: 18px; height: 18px; background: #22c55e; border-color: #ffffff; }
   </style>
 </head>
 <body>
 
-  <div id="status">Loading AI Hand Model...</div>
+  <div id="status">Downloading AI Model (takes ~10s)...</div>
   <button id="startBtn" disabled>Enable Front Camera</button>
 
   <div class="grid">
-    <a class="app-tile" href="https://www.youtube.com" target="_blank"><span>▶</span>YouTube</a>
-    <a class="app-tile" href="https://www.google.com" target="_blank"><span>🔍</span>Google</a>
-    <a class="app-tile" href="https://colab.research.google.com" target="_blank"><span>🐍</span>Colab</a>
+    <a class="app-tile" href="https://youtube.com" target="_blank"><span>▶</span>YouTube</a>
+    <a class="app-tile" href="https://google.com" target="_blank"><span>🔍</span>Google</a>
+    <a class="app-tile" href="https://google.com" target="_blank"><span>🐍</span>Colab</a>
     <a class="app-tile" href="https://github.com" target="_blank"><span>💻</span>GitHub</a>
   </div>
 
@@ -53,38 +51,43 @@
     let lastVideoTime = -1;
     let wasPinching = false;
 
-    // 1. Load MediaPipe Hand Landmarker
     async function initModel() {
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://jsdelivr.net"
-      );
-      handLandmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-          delegate: "GPU"
-        },
-        runningMode: "VIDEO",
-        numHands: 1
-      });
-      statusEl.textContent = "Model ready! Tap button below.";
-      startBtn.disabled = false;
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://jsdelivr.net"
+        );
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://googleapis.com",
+            delegate: "CPU" // Safer compatibility for Android tablets
+          },
+          runningMode: "VIDEO",
+          numHands: 1
+        });
+        statusEl.textContent = "Model ready! Tap button below.";
+        startBtn.disabled = false;
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      }
     }
 
-    // 2. Start Tablet Front Camera
     startBtn.addEventListener("click", async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: 640, height: 480 }
-      });
-      video.srcObject = stream;
-      video.addEventListener("loadeddata", () => {
-        startBtn.style.display = "none";
-        cursor.style.display = "block";
-        statusEl.textContent = "Point index finger to move • Pinch thumb + index to open";
-        predictLoop();
-      });
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: 640, height: 480 }
+        });
+        video.srcObject = stream;
+        video.addEventListener("loadeddata", () => {
+          startBtn.style.display = "none";
+          cursor.style.display = "block";
+          statusEl.textContent = "Point index finger to move • Pinch thumb + index to open";
+          predictLoop();
+        });
+      } catch (err) {
+        statusEl.textContent = "Camera blocked: " + err.message;
+      }
     });
 
-    // 3. Track Hand Landmarks & Control Cursor
     function predictLoop() {
       if (video.currentTime !== lastVideoTime) {
         lastVideoTime = video.currentTime;
@@ -92,17 +95,15 @@
 
         if (results.landmarks && results.landmarks.length > 0) {
           const landmarks = results.landmarks[0];
-          const indexTip = landmarks[8]; // Index fingertip
-          const thumbTip = landmarks[4]; // Thumb tip
+          const indexTip = landmarks[8];
+          const thumbTip = landmarks[4];
 
-          // Mirror X coordinate so moving right moves cursor right
           const screenX = (1 - indexTip.x) * window.innerWidth;
           const screenY = indexTip.y * window.innerHeight;
 
           cursor.style.left = `${screenX}px`;
           cursor.style.top = `${screenY}px`;
 
-          // Calculate distance between thumb and index finger for pinch detection
           const distance = Math.hypot(indexTip.x - thumbTip.x, indexTip.y - thumbTip.y);
           const isPinching = distance < 0.055;
 
@@ -120,7 +121,6 @@
         const isOver = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
         tile.classList.toggle("hovered", isOver);
 
-        // Trigger click once when pinch starts over a tile
         if (isOver && isPinching && !wasPinching) {
           tile.classList.add("clicked");
           statusEl.textContent = `Opening ${tile.textContent.trim()}...`;
