@@ -59,7 +59,7 @@
         handLandmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: "https://googleapis.com",
-            delegate: "CPU" // Safer compatibility for Android tablets
+            delegate: "CPU"
           },
           runningMode: "VIDEO",
           numHands: 1
